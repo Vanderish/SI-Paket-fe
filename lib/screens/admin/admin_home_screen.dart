@@ -198,7 +198,10 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
       ),
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _selectedNavIndex,
-        onTap: (i) => setState(() => _selectedNavIndex = i),
+        onTap: (i) {
+          setState(() => _selectedNavIndex = i);
+          if (i == 2) _loadData();
+        },
         type: BottomNavigationBarType.fixed,
         selectedItemColor: AppColors.navyPrimary,
         unselectedItemColor: AppColors.textMuted,
@@ -239,9 +242,10 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
             if (_daftarKurir.isEmpty)
               const Text('Belum ada data kurir terdaftar.'),
             ..._daftarKurir.map((k) {
-              final tersedia =
-                  k['statusKetersediaan'] == true ||
-                  k['statusKetersediaan'] == 1;
+              final tersedia = ApiService.parseStatusKetersediaan(
+                    k['statusKetersediaan'] ?? k['status_ketersediaan'],
+                  ) ??
+                  false;
               return Container(
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.all(16),
@@ -283,7 +287,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        tersedia ? 'Aktif' : 'Sibuk',
+                        tersedia ? 'Aktif' : 'Tidak Aktif',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,

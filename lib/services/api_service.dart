@@ -5,6 +5,39 @@ import 'package:shared_preferences/shared_preferences.dart';
 class ApiService {
   static const String baseUrl = 'https://si-paket.onrender.com/api';
 
+  static bool? parseStatusKetersediaan(dynamic value) {
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    if (value is! String) return null;
+
+    switch (value.trim().toLowerCase().replaceAll('_', ' ')) {
+      case 'true':
+      case '1':
+      case 'tersedia':
+      case 'aktif':
+      case 'on':
+      case 'available':
+        return true;
+      case 'false':
+      case '0':
+      case 'tidak tersedia':
+      case 'tidak aktif':
+      case 'nonaktif':
+      case 'off':
+      case 'unavailable':
+      case 'sibuk':
+        return false;
+      default:
+        return null;
+    }
+  }
+
+  static Map<String, bool> buildKetersediaanPayload(bool statusKetersediaan) =>
+      {
+        'status_ketersediaan': statusKetersediaan,
+        'statusKetersediaan': statusKetersediaan,
+      };
+
   // --- TOKEN & SESSION STORAGE ---
   static Future<void> saveSession({
     required String token,
@@ -69,8 +102,8 @@ class ApiService {
     final errorMsg = (body is Map && body['message'] != null)
         ? body['message']
         : (body is Map && body['error'] != null)
-            ? body['error']
-            : 'Terjadi kesalahan (${response.statusCode})';
+        ? body['error']
+        : 'Terjadi kesalahan (${response.statusCode})';
     throw Exception(errorMsg);
   }
 
@@ -130,7 +163,9 @@ class ApiService {
   }
 
   static Future<void> _saveAuthResponse(
-      Map<String, dynamic> raw, String fallbackEmail) async {
+    Map<String, dynamic> raw,
+    String fallbackEmail,
+  ) async {
     final inner = (raw['data'] is Map<String, dynamic>)
         ? raw['data'] as Map<String, dynamic>
         : raw;
@@ -140,10 +175,9 @@ class ApiService {
 
     final token = (inner['token'] ?? raw['token'] ?? '').toString();
     final role = (userObj['role'] ?? inner['role'] ?? '').toString();
-    final nama = (userObj['namaLengkap'] ??
-            userObj['nama_lengkap'] ??
-            fallbackEmail)
-        .toString();
+    final nama =
+        (userObj['namaLengkap'] ?? userObj['nama_lengkap'] ?? fallbackEmail)
+            .toString();
     final rawId =
         userObj['idPengguna'] ?? userObj['id_pengguna'] ?? userObj['userId'];
     final userId = int.tryParse(rawId?.toString() ?? '');
@@ -237,8 +271,15 @@ class ApiService {
       },
     );
     final res = await http.get(uri, headers: headers);
-    final data = _parseResponse(res);
-    return data is List ? data : (data['data'] as List? ?? []);
+    return parsePaketSayaResponse(_parseResponse(res));
+  }
+
+  static List<dynamic> parsePaketSayaResponse(dynamic response) {
+    if (response is List) return response;
+    if (response is Map && response['data'] is List) {
+      return response['data'] as List<dynamic>;
+    }
+    throw const FormatException('Format respons daftar paket tidak valid');
   }
 
   static Future<Map<String, dynamic>> getDetailPaket(String noResi) async {
@@ -265,7 +306,7 @@ class ApiService {
       },
     );
     final res = await http.get(uri, headers: headers);
-    
+
     if (res.statusCode == 401) {
       throw Exception('Token expired atau tidak valid');
     } else if (res.statusCode == 403) {
@@ -307,15 +348,37 @@ class ApiService {
         'berat_kg': beratKg,
         'jenisPaket': jenisPaket,
         'jenis_paket': jenisPaket,
-        if (idKurir != null) ...{
-          'idKurir': idKurir,
-          'id_kurir': idKurir,
-        },
+        if (idKurir != null) ...{'idKurir': idKurir, 'id_kurir': idKurir},
       }),
     );
     // ignore: avoid_print
     print('BUAT PAKET GUDANG [${res.statusCode}]: ${res.body}');
     return _parseResponse(res) as Map<String, dynamic>;
+  }
+
+  static Map<String, String> buildTransitPayload({
+    required String status,
+    required String lokasiUpdate,
+    required String deskripsiStatus,
+  }) {
+    final normalizedStatus = status.trim();
+    final normalizedLokasi = lokasiUpdate.trim();
+    final normalizedDeskripsi = deskripsiStatus.trim();
+    if (normalizedStatus.isEmpty ||
+        normalizedLokasi.isEmpty ||
+        normalizedDeskripsi.isEmpty) {
+      throw ArgumentError('Status, lokasi, dan deskripsi transit wajib diisi');
+    }
+
+    return {
+      'status': normalizedStatus,
+      'statusTerkini': normalizedStatus,
+      'lokasi_update': normalizedLokasi,
+      'posTerkini': normalizedLokasi,
+      'lokasiUpdate': normalizedLokasi,
+      'deskripsi_status': normalizedDeskripsi,
+      'deskripsiStatus': normalizedDeskripsi,
+    };
   }
 
   static Future<void> tambahTransit({
@@ -325,15 +388,19 @@ class ApiService {
     String? deskripsiStatus,
   }) async {
     final headers = await _authHeaders();
+    final normalizedLokasi = lokasiUpdate.trim();
     final res = await http.patch(
       Uri.parse('$baseUrl/gudang/paket/$noResi/transit'),
       headers: headers,
-      body: jsonEncode({
-        'status': status,
-        'lokasi_update': lokasiUpdate,
-        'deskripsi_status':
-            deskripsiStatus ?? 'Paket tiba di titik transit $lokasiUpdate',
-      }),
+      body: jsonEncode(
+        buildTransitPayload(
+          status: status,
+          lokasiUpdate: normalizedLokasi,
+          deskripsiStatus:
+              deskripsiStatus ??
+              'Paket tiba di titik transit $normalizedLokasi',
+        ),
+      ),
     );
     _parseResponse(res);
   }
@@ -356,9 +423,7 @@ class ApiService {
   static Future<List<dynamic>> getDaftarKurir({bool? tersedia}) async {
     final headers = await _authHeaders();
     final uri = Uri.parse('$baseUrl/kurir').replace(
-      queryParameters: {
-        if (tersedia != null) 'tersedia': tersedia.toString(),
-      },
+      queryParameters: {if (tersedia != null) 'tersedia': tersedia.toString()},
     );
     final res = await http.get(uri, headers: headers);
     final data = _parseResponse(res);
@@ -442,7 +507,7 @@ class ApiService {
     final res = await http.patch(
       Uri.parse('$baseUrl/kurir/ketersediaan'),
       headers: headers,
-      body: jsonEncode({'status_ketersediaan': statusKetersediaan}),
+      body: jsonEncode(buildKetersediaanPayload(statusKetersediaan)),
     );
     _parseResponse(res);
   }

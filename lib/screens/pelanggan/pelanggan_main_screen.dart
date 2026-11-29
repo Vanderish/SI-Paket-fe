@@ -16,6 +16,7 @@ class _PelangganMainScreenState extends State<PelangganMainScreen> {
   bool _isLoadingPaket = true;
   bool _isLoggedIn = false;
   String _namaUser = 'Pelanggan';
+  String? _paketLoadError;
 
   Map<String, dynamic>? _trackingDetail;
   List<dynamic> _paketSaya = [];
@@ -49,16 +50,23 @@ class _PelangganMainScreenState extends State<PelangganMainScreen> {
   }
 
   Future<void> _fetchPaketSaya() async {
-    setState(() => _isLoadingPaket = true);
+    setState(() {
+      _isLoadingPaket = true;
+      _paketLoadError = null;
+    });
     try {
       final raw = await ApiService.getPaketSaya();
       if (!mounted) return;
       setState(() {
-        _paketSaya =
-            raw.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+        _paketSaya = raw
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
       });
-    } catch (_) {
-      // Abaikan jika mode tamu tanpa token
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _paketLoadError = e.toString().replaceFirst('Exception: ', '');
+      });
     } finally {
       if (mounted) setState(() => _isLoadingPaket = false);
     }
@@ -116,10 +124,12 @@ class _PelangganMainScreenState extends State<PelangganMainScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final riwayat = (_trackingDetail?['riwayat'] ??
-            _trackingDetail?['riwayatPelacakan'] ??
-            _trackingDetail?['riwayat_pelacakan'] ??
-            []) as List<dynamic>;
+    final riwayat =
+        (_trackingDetail?['riwayat'] ??
+                _trackingDetail?['riwayatPelacakan'] ??
+                _trackingDetail?['riwayat_pelacakan'] ??
+                [])
+            as List<dynamic>;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -257,7 +267,10 @@ class _PelangganMainScreenState extends State<PelangganMainScreen> {
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: AppColors.borderLight, width: 1.5),
+                    border: Border.all(
+                      color: AppColors.borderLight,
+                      width: 1.5,
+                    ),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -332,8 +345,9 @@ class _PelangganMainScreenState extends State<PelangganMainScreen> {
                         )
                       else
                         ...List.generate(riwayat.length, (idx) {
-                          final item =
-                              Map<String, dynamic>.from(riwayat[idx] as Map);
+                          final item = Map<String, dynamic>.from(
+                            riwayat[idx] as Map,
+                          );
                           final isLatest = idx == 0;
                           return Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -422,6 +436,32 @@ class _PelangganMainScreenState extends State<PelangganMainScreen> {
                       color: AppColors.navyPrimary,
                     ),
                   )
+                else if (_paketLoadError != null)
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceGray,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Column(
+                      children: [
+                        Text(
+                          _paketLoadError!,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: Colors.red.shade700,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton.icon(
+                          onPressed: _fetchPaketSaya,
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Coba lagi'),
+                        ),
+                      ],
+                    ),
+                  )
                 else if (_paketSaya.isEmpty)
                   Container(
                     padding: const EdgeInsets.all(18),
@@ -439,8 +479,8 @@ class _PelangganMainScreenState extends State<PelangganMainScreen> {
                   )
                 else
                   ..._paketSaya.map((p) {
-                    final resi =
-                        (p['noResi'] ?? p['no_resi'] ?? '-').toString();
+                    final resi = (p['noResi'] ?? p['no_resi'] ?? '-')
+                        .toString();
                     final penerima =
                         (p['namaPenerima'] ?? p['nama_penerima'] ?? '-')
                             .toString();

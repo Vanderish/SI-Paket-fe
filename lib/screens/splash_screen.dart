@@ -66,28 +66,41 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   Future<void> _navigateAfterSplash() async {
-    final token = await ApiService.getToken();
-    final role = await ApiService.getRole();
-
-    if (!mounted) return;
-
     Widget nextPage;
-    if (token != null && token.isNotEmpty) {
-      if (role == 'PetugasGudang') {
-        nextPage = const AdminHomeScreen();
-      } else if (role == 'Kurir') {
-        nextPage = const KurirTugasScreen();
+    String? errorMessage;
+    try {
+      final token = await ApiService.getToken();
+      final role = await ApiService.getRole();
+
+      if (token != null && token.isNotEmpty) {
+        if (role == 'PetugasGudang') {
+          nextPage = const AdminHomeScreen();
+        } else if (role == 'Kurir') {
+          nextPage = const KurirTugasScreen();
+        } else {
+          nextPage = const PelangganMainScreen();
+        }
       } else {
-        nextPage = const PelangganMainScreen();
+        nextPage = const RoleSelectionScreen();
       }
-    } else {
+    } catch (e) {
       nextPage = const RoleSelectionScreen();
+      errorMessage = e.toString();
     }
 
+    if (!mounted) return;
     Navigator.pushReplacement(
       context,
       SmoothPageRoute(page: nextPage),
     );
+    if (errorMessage != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(errorMessage),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+    }
   }
 
   @override

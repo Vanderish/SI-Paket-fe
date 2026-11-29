@@ -13,7 +13,7 @@ class KurirTugasScreen extends StatefulWidget {
 class _KurirTugasScreenState extends State<KurirTugasScreen> {
   bool _isLoading = true;
   bool _isActionLoading = false;
-  bool _isOnline = true;
+  bool _isOnline = false;
   List<Map<String, dynamic>> _tugasList = [];
   String _kurirNama = 'Kurir';
   String _selectedStatus = ''; // '' = semua, atau 'Menunggu Penjemputan', 'Dalam Perjalanan', 'Selesai'
@@ -38,11 +38,22 @@ class _KurirTugasScreenState extends State<KurirTugasScreen> {
     setState(() => _isLoading = true);
     try {
       final nama = await ApiService.getNama();
+      final profile = await ApiService.getUserProfile();
       // Ambil SEMUA tugas sekali saja, filter dilakukan lokal di UI
       final raw = await ApiService.getTugasKurir();
+      final profileData = profile['data'] is Map
+          ? Map<String, dynamic>.from(profile['data'] as Map)
+          : profile;
+      final userData = profileData['user'] is Map
+          ? Map<String, dynamic>.from(profileData['user'] as Map)
+          : profileData;
+      final availability = ApiService.parseStatusKetersediaan(
+        userData['statusKetersediaan'] ?? userData['status_ketersediaan'],
+      );
       if (!mounted) return;
       setState(() {
         if (nama != null && nama.isNotEmpty) _kurirNama = nama;
+        if (availability != null) _isOnline = availability;
         _tugasList =
             raw.map((e) => Map<String, dynamic>.from(e as Map)).toList();
       });

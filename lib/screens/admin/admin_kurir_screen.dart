@@ -118,8 +118,10 @@ class _AdminKurirScreenState extends State<AdminKurirScreen> {
               final nama = (k['namaLengkap'] ?? k['nama_lengkap'] ?? 'Kurir').toString();
               final plat = (k['platKendaraan'] ?? k['plat_kendaraan'] ?? '-').toString();
               final idKurir = (k['idPengguna'] ?? k['id_pengguna'] ?? '-').toString();
-              final statusRaw = k['statusKetersediaan'] ?? k['status_ketersediaan'];
-              final tersedia = statusRaw == true || statusRaw == 1;
+              final statusRaw =
+                  k['statusKetersediaan'] ?? k['status_ketersediaan'];
+              final tersedia =
+                  ApiService.parseStatusKetersediaan(statusRaw) ?? false;
 
               return Container(
                 margin: const EdgeInsets.only(bottom: 12),
@@ -157,7 +159,7 @@ class _AdminKurirScreenState extends State<AdminKurirScreen> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        tersedia ? 'Aktif' : 'Sibuk',
+                        tersedia ? 'Aktif' : 'Tidak Aktif',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
