@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../../services/api_service.dart';
 import '../role_selection_screen.dart';
+import 'admin_kurir_screen.dart';
 import 'admin_paket_screen.dart';
 
 class AdminHomeScreen extends StatefulWidget {
@@ -25,8 +26,6 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
   final _beratController = TextEditingController(text: '2.4');
   bool _isExpress = false;
 
-  String? _selectedResiForAction;
-  int? _selectedKurirId;
   String _searchQuery = '';
   String _adminNama = 'Admin Pos';
 
@@ -55,32 +54,6 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
         _adminNama = nama ?? 'Admin Pos';
         _daftarPaket = paketList;
         _daftarKurir = kurirList;
-
-        if (_daftarPaket.isNotEmpty) {
-          final validResi = _daftarPaket.any(
-            (p) => p['noResi']?.toString() == _selectedResiForAction,
-          );
-          if (!validResi) {
-            _selectedResiForAction = _daftarPaket.first['noResi']?.toString();
-          }
-        } else {
-          _selectedResiForAction = null;
-        }
-
-        if (_daftarKurir.isNotEmpty) {
-          final validKurir = _daftarKurir.any(
-            (k) =>
-                int.tryParse(k['idPengguna']?.toString() ?? '') ==
-                _selectedKurirId,
-          );
-          if (!validKurir) {
-            _selectedKurirId = int.tryParse(
-              _daftarKurir.first['idPengguna']?.toString() ?? '',
-            );
-          }
-        } else {
-          _selectedKurirId = null;
-        }
       });
     } catch (e) {
       if (!mounted) return;
@@ -139,27 +112,6 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
     }
   }
 
-  Future<void> _tugaskanKurir() async {
-    if (_selectedResiForAction == null || _selectedKurirId == null) {
-      _showSnack('Pilih resi dan kurir terlebih dahulu.', isError: true);
-      return;
-    }
-
-    setState(() => _isSubmitting = true);
-    try {
-      await ApiService.assignKurir(
-        noResi: _selectedResiForAction!,
-        idKurir: _selectedKurirId!,
-      );
-      _showSnack('Kurir berhasil ditugaskan untuk $_selectedResiForAction!');
-      await _loadData();
-    } catch (e) {
-      _showSnack(e.toString().replaceFirst('Exception: ', ''), isError: true);
-    } finally {
-      if (mounted) setState(() => _isSubmitting = false);
-    }
-  }
-
   Future<void> _logout() async {
     await ApiService.logout();
     if (!mounted) return;
@@ -200,7 +152,6 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
         currentIndex: _selectedNavIndex,
         onTap: (i) {
           setState(() => _selectedNavIndex = i);
-          if (i == 2) _loadData();
         },
         type: BottomNavigationBarType.fixed,
         selectedItemColor: AppColors.navyPrimary,
@@ -231,78 +182,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
       case 1:
         return const AdminPaketScreen();
       case 2:
-        return ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            const Text(
-              'Daftar Kurir',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 16),
-            if (_daftarKurir.isEmpty)
-              const Text('Belum ada data kurir terdaftar.'),
-            ..._daftarKurir.map((k) {
-              final tersedia = ApiService.parseStatusKetersediaan(
-                    k['statusKetersediaan'] ?? k['status_ketersediaan'],
-                  ) ??
-                  false;
-              return Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceGray,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          (k['namaLengkap'] ?? 'Kurir').toString(),
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 15,
-                          ),
-                        ),
-                        Text(
-                          (k['platKendaraan'] ?? '-').toString(),
-                          style: const TextStyle(
-                            color: AppColors.textSecondary,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: tersedia
-                            ? AppColors.badgeGreenBg
-                            : AppColors.yellowSoft,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        tersedia ? 'Aktif' : 'Tidak Aktif',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: tersedia
-                              ? AppColors.badgeGreenText
-                              : AppColors.yellowText,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
-          ],
-        );
+        return const AdminKurirScreen();
       default:
         return SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -697,88 +577,6 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
                 ),
               ),
               const SizedBox(height: 24),
-
-              const Text(
-                'Penugasan & transit',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 10),
-              if (_daftarPaket.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceGray,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<String>(
-                      value: _selectedResiForAction,
-                      isExpanded: true,
-                      items: _daftarPaket
-                          .map(
-                            (p) => DropdownMenuItem<String>(
-                              value: p['noResi'].toString(),
-                              child: Text(
-                                '${p['noResi']} · ${p['namaPenerima']}',
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (v) =>
-                          setState(() => _selectedResiForAction = v),
-                    ),
-                  ),
-                ),
-              const SizedBox(height: 10),
-              if (_daftarKurir.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceGray,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<int>(
-                      value: _selectedKurirId,
-                      isExpanded: true,
-                      items: _daftarKurir
-                          .map(
-                            (k) => DropdownMenuItem<int>(
-                              value: int.tryParse(k['idPengguna'].toString()),
-                              child: Text(
-                                '${k['namaLengkap'] ?? 'Kurir'} (${k['platKendaraan'] ?? '-'})',
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (v) => setState(() => _selectedKurirId = v),
-                    ),
-                  ),
-                ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton.icon(
-                  onPressed: _isSubmitting ? null : _tugaskanKurir,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.navyPrimary,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                  icon: const Icon(Icons.arrow_forward, size: 18),
-                  label: const Text(
-                    'Tugaskan Kurir',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ),
             ],
           ),
         );

@@ -16,7 +16,8 @@ class _KurirTugasScreenState extends State<KurirTugasScreen> {
   bool _isOnline = false;
   List<Map<String, dynamic>> _tugasList = [];
   String _kurirNama = 'Kurir';
-  String _selectedStatus = ''; // '' = semua, atau 'Menunggu Penjemputan', 'Dalam Perjalanan', 'Selesai'
+  String _selectedStatus =
+      ''; // '' = semua, atau 'Menunggu Penjemputan', 'Dalam Perjalanan', 'Selesai'
 
   @override
   void initState() {
@@ -54,8 +55,9 @@ class _KurirTugasScreenState extends State<KurirTugasScreen> {
       setState(() {
         if (nama != null && nama.isNotEmpty) _kurirNama = nama;
         if (availability != null) _isOnline = availability;
-        _tugasList =
-            raw.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+        _tugasList = raw
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
       });
     } catch (e) {
       if (!mounted) return;
@@ -173,14 +175,22 @@ class _KurirTugasScreenState extends State<KurirTugasScreen> {
     );
   }
 
+  bool _sudahDiantarKeTujuan(String status) {
+    final normalizedStatus = status.toLowerCase();
+    return normalizedStatus.contains('selesai') ||
+        normalizedStatus.contains('terkirim') ||
+        normalizedStatus.contains('menunggu konfirmasi pelanggan') ||
+        normalizedStatus.contains('menunggu konfirmasi user') ||
+        normalizedStatus.contains('diterima pelanggan');
+  }
+
   @override
   Widget build(BuildContext context) {
     // Statistik selalu dihitung dari keseluruhan _tugasList (tidak berubah saat filter)
     final totalAktif = _tugasList.where((p) {
-      final st = (p['statusTerkini'] ?? p['status_terkini'] ?? '')
-          .toString()
-          .toLowerCase();
-      return !st.contains('selesai') && !st.contains('terkirim');
+      final status = (p['statusTerkini'] ?? p['status_terkini'] ?? '')
+          .toString();
+      return !_sudahDiantarKeTujuan(status);
     }).length;
 
     final totalSelesai = _tugasList.length - totalAktif;
@@ -192,11 +202,12 @@ class _KurirTugasScreenState extends State<KurirTugasScreen> {
           .toString()
           .toLowerCase();
       if (_selectedStatus == 'Menunggu') {
-        return st.contains('menunggu') || st.contains('ditugaskan');
+        return !_sudahDiantarKeTujuan(st) &&
+            (st.contains('menunggu') || st.contains('ditugaskan'));
       } else if (_selectedStatus == 'Perjalanan') {
         return st.contains('perjalanan');
       } else if (_selectedStatus == 'Terkirim') {
-        return st.contains('selesai') || st.contains('terkirim');
+        return _sudahDiantarKeTujuan(st);
       }
       return st.contains(_selectedStatus.toLowerCase());
     }).toList();
@@ -271,8 +282,9 @@ class _KurirTugasScreenState extends State<KurirTugasScreen> {
               Container(
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  color:
-                      _isOnline ? AppColors.navyPrimary : Colors.grey.shade800,
+                  color: _isOnline
+                      ? AppColors.navyPrimary
+                      : Colors.grey.shade800,
                   borderRadius: BorderRadius.circular(22),
                 ),
                 child: Column(
@@ -426,18 +438,25 @@ class _KurirTugasScreenState extends State<KurirTugasScreen> {
 
   Widget _buildMissionCard(Map<String, dynamic> p) {
     final resi = (p['noResi'] ?? p['no_resi'] ?? '-').toString();
-    final penerima =
-        (p['namaPenerima'] ?? p['nama_penerima'] ?? '-').toString();
+    final penerima = (p['namaPenerima'] ?? p['nama_penerima'] ?? '-')
+        .toString();
     final asal = (p['alamatAsal'] ?? p['alamat_asal'] ?? 'Gudang').toString();
-    final tujuan =
-        (p['alamatTujuan'] ?? p['alamat_tujuan'] ?? '-').toString();
-    final status =
-        (p['statusTerkini'] ?? p['status_terkini'] ?? 'Ditugaskan').toString();
+    final tujuan = (p['alamatTujuan'] ?? p['alamat_tujuan'] ?? '-').toString();
+    final status = (p['statusTerkini'] ?? p['status_terkini'] ?? 'Ditugaskan')
+        .toString();
 
     final statusLower = status.toLowerCase();
-    final belumDiambil = statusLower.contains('menunggu') ||
-        statusLower.contains('ditugaskan');
-    final sudahTerkirim = statusLower.contains('selesai') || statusLower.contains('terkirim');
+    final menungguKonfirmasiPelanggan =
+        statusLower.contains('menunggu konfirmasi pelanggan') ||
+        statusLower.contains('menunggu konfirmasi user');
+    final sudahDikonfirmasiPelanggan = statusLower.contains(
+      'diterima pelanggan',
+    );
+    final belumDiambil =
+        !_sudahDiantarKeTujuan(status) &&
+        (statusLower.contains('menunggu') ||
+            statusLower.contains('ditugaskan'));
+    final sudahTerkirim = _sudahDiantarKeTujuan(status);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -454,8 +473,10 @@ class _KurirTugasScreenState extends State<KurirTugasScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   color: AppColors.yellowSoft,
                   borderRadius: BorderRadius.circular(8),
@@ -560,21 +581,29 @@ class _KurirTugasScreenState extends State<KurirTugasScreen> {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.check_circle, color: AppColors.badgeGreenText, size: 20),
+                  const Icon(
+                    Icons.check_circle,
+                    color: AppColors.badgeGreenText,
+                    size: 20,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Paket Sudah Diterima',
+                        Text(
+                          menungguKonfirmasiPelanggan
+                              ? 'Menunggu konfirmasi pelanggan'
+                              : sudahDikonfirmasiPelanggan
+                              ? 'Paket telah diterima pelanggan'
+                              : 'Pengantaran selesai',
                           style: TextStyle(
                             fontWeight: FontWeight.w800,
                             fontSize: 14,
                             color: AppColors.badgeGreenText,
                           ),
                         ),
-                        const SizedBox(height: 2)
+                        const SizedBox(height: 2),
                       ],
                     ),
                   ),
@@ -611,8 +640,9 @@ class _KurirTugasScreenState extends State<KurirTugasScreen> {
                   child: SizedBox(
                     height: 46,
                     child: ElevatedButton.icon(
-                      onPressed:
-                          _isActionLoading ? null : () => _selesaiAntar(resi),
+                      onPressed: _isActionLoading
+                          ? null
+                          : () => _selesaiAntar(resi),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.badgeGreenText,
                         foregroundColor: Colors.white,

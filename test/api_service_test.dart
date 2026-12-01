@@ -65,6 +65,33 @@ void main() {
     });
   });
 
+  group('buildKurirLokasiPayload', () {
+    test('includes API and backend DTO field names', () {
+      expect(
+        ApiService.buildKurirLokasiPayload(
+          lokasiUpdate: '  Jalan Veteran  ',
+          deskripsiStatus: '  Kurir sedang berada di Jalan Veteran  ',
+        ),
+        {
+          'lokasi_update': 'Jalan Veteran',
+          'lokasiUpdate': 'Jalan Veteran',
+          'deskripsi_status': 'Kurir sedang berada di Jalan Veteran',
+          'deskripsiStatus': 'Kurir sedang berada di Jalan Veteran',
+        },
+      );
+    });
+
+    test('rejects empty location or status description', () {
+      expect(
+        () => ApiService.buildKurirLokasiPayload(
+          lokasiUpdate: ' ',
+          deskripsiStatus: 'Keterangan',
+        ),
+        throwsArgumentError,
+      );
+    });
+  });
+
   group('parsePaketSayaResponse', () {
     test('accepts a direct list from the backend', () {
       final packages = [
@@ -91,5 +118,43 @@ void main() {
         );
       },
     );
+  });
+
+  group('customer package receipt status', () {
+    test('only delivered packages await customer confirmation', () {
+      expect(ApiService.isPaketMenungguKonfirmasiPelanggan('Terkirim'), isTrue);
+      expect(
+        ApiService.isPaketMenungguKonfirmasiPelanggan(' Menunggu Konfirmasi '),
+        isTrue,
+      );
+      expect(
+        ApiService.isPaketMenungguKonfirmasiPelanggan(
+          'Menunggu Konfirmasi Pelanggan',
+        ),
+        isTrue,
+      );
+      expect(
+        ApiService.isPaketMenungguKonfirmasiPelanggan('Dalam Perjalanan'),
+        isFalse,
+      );
+      expect(
+        ApiService.isPaketMenungguKonfirmasiPelanggan('Diterima Pelanggan'),
+        isFalse,
+      );
+    });
+
+    test('recognizes confirmed receipt statuses', () {
+      expect(
+        ApiService.isPaketSudahDikonfirmasiPelanggan('Diterima Pelanggan'),
+        isTrue,
+      );
+      expect(
+        ApiService.isPaketSudahDikonfirmasiPelanggan(
+          'Paket telah diterima pelanggan',
+        ),
+        isTrue,
+      );
+      expect(ApiService.isPaketSudahDikonfirmasiPelanggan('Terkirim'), isFalse);
+    });
   });
 }

@@ -282,6 +282,33 @@ class ApiService {
     throw const FormatException('Format respons daftar paket tidak valid');
   }
 
+  static bool isPaketMenungguKonfirmasiPelanggan(dynamic status) {
+    final normalizedStatus = (status ?? '').toString().trim().toLowerCase();
+    return normalizedStatus == 'terkirim' ||
+        normalizedStatus == 'menunggu konfirmasi' ||
+        normalizedStatus == 'menunggu konfirmasi pelanggan' ||
+        normalizedStatus == 'telah diantar (menunggu konfirmasi user)';
+  }
+
+  static bool isPaketSudahDikonfirmasiPelanggan(dynamic status) {
+    final normalizedStatus = (status ?? '').toString().trim().toLowerCase();
+    return normalizedStatus == 'diterima pelanggan' ||
+        normalizedStatus == 'paket telah diterima pelanggan';
+  }
+
+  static Future<Map<String, dynamic>> konfirmasiPaketDiterima(
+    String noResi,
+  ) async {
+    final headers = await _authHeaders();
+    final res = await http.patch(
+      Uri.parse(
+        '$baseUrl/paket/${Uri.encodeComponent(noResi)}/konfirmasi-terima',
+      ),
+      headers: headers,
+    );
+    return _parseResponse(res) as Map<String, dynamic>;
+  }
+
   static Future<Map<String, dynamic>> getDetailPaket(String noResi) async {
     final headers = await _authHeaders();
     final res = await http.get(
@@ -454,6 +481,24 @@ class ApiService {
     return [];
   }
 
+  static Map<String, String> buildKurirLokasiPayload({
+    required String lokasiUpdate,
+    required String deskripsiStatus,
+  }) {
+    final normalizedLokasi = lokasiUpdate.trim();
+    final normalizedDeskripsi = deskripsiStatus.trim();
+    if (normalizedLokasi.isEmpty || normalizedDeskripsi.isEmpty) {
+      throw ArgumentError('Lokasi dan deskripsi status wajib diisi');
+    }
+
+    return {
+      'lokasi_update': normalizedLokasi,
+      'lokasiUpdate': normalizedLokasi,
+      'deskripsi_status': normalizedDeskripsi,
+      'deskripsiStatus': normalizedDeskripsi,
+    };
+  }
+
   static Future<void> kurirTerimaPaket(
     String noResi, {
     String lokasiUpdate = 'Gudang Asal',
@@ -462,7 +507,12 @@ class ApiService {
     final res = await http.patch(
       Uri.parse('$baseUrl/kurir/paket/$noResi/terima'),
       headers: headers,
-      body: jsonEncode({'lokasi_update': lokasiUpdate}),
+      body: jsonEncode(
+        buildKurirLokasiPayload(
+          lokasiUpdate: lokasiUpdate,
+          deskripsiStatus: 'Paket diambil oleh kurir',
+        ),
+      ),
     );
     _parseResponse(res);
   }
@@ -476,11 +526,13 @@ class ApiService {
     final res = await http.post(
       Uri.parse('$baseUrl/kurir/paket/$noResi/lokasi'),
       headers: headers,
-      body: jsonEncode({
-        'lokasi_update': lokasiUpdate,
-        'deskripsi_status':
-            deskripsiStatus ?? 'Kurir sedang berada di $lokasiUpdate',
-      }),
+      body: jsonEncode(
+        buildKurirLokasiPayload(
+          lokasiUpdate: lokasiUpdate,
+          deskripsiStatus:
+              deskripsiStatus ?? 'Kurir sedang berada di $lokasiUpdate',
+        ),
+      ),
     );
     _parseResponse(res);
   }
@@ -488,16 +540,19 @@ class ApiService {
   static Future<void> kurirSelesaiAntar(
     String noResi, {
     String lokasiUpdate = 'Alamat Penerima',
-    String deskripsiStatus = 'Paket telah diterima oleh penerima',
+    String deskripsiStatus =
+        'Paket telah diantar. Menunggu konfirmasi pelanggan.',
   }) async {
     final headers = await _authHeaders();
     final res = await http.patch(
       Uri.parse('$baseUrl/kurir/paket/$noResi/selesai'),
       headers: headers,
-      body: jsonEncode({
-        'lokasi_update': lokasiUpdate,
-        'deskripsi_status': deskripsiStatus,
-      }),
+      body: jsonEncode(
+        buildKurirLokasiPayload(
+          lokasiUpdate: lokasiUpdate,
+          deskripsiStatus: deskripsiStatus,
+        ),
+      ),
     );
     _parseResponse(res);
   }
