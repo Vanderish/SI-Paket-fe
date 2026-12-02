@@ -16,6 +16,8 @@ class _PelangganMainScreenState extends State<PelangganMainScreen> {
   bool _isLoadingPaket = true;
   bool _isLoggedIn = false;
   String _namaUser = 'Pelanggan';
+  String? _paketLoadError;
+  String? _konfirmasiSedangDiproses;
 
   Map<String, dynamic>? _trackingDetail;
   List<dynamic> _paketSaya = [];
@@ -49,18 +51,103 @@ class _PelangganMainScreenState extends State<PelangganMainScreen> {
   }
 
   Future<void> _fetchPaketSaya() async {
-    setState(() => _isLoadingPaket = true);
+    setState(() {
+      _isLoadingPaket = true;
+      _paketLoadError = null;
+    });
     try {
       final raw = await ApiService.getPaketSaya();
       if (!mounted) return;
       setState(() {
-        _paketSaya =
-            raw.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+        _paketSaya = raw
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
       });
-    } catch (_) {
-      // Abaikan jika mode tamu tanpa token
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _paketLoadError = e.toString().replaceFirst('Exception: ', '');
+      });
     } finally {
       if (mounted) setState(() => _isLoadingPaket = false);
+    }
+  }
+
+  Map<String, dynamic>? _findPaketSaya(String resi) {
+    for (final item in _paketSaya) {
+      if (item is! Map) continue;
+      final paket = Map<String, dynamic>.from(item);
+      final nomorResi = (paket['noResi'] ?? paket['no_resi'] ?? '').toString();
+      if (nomorResi == resi) return paket;
+    }
+    return null;
+  }
+
+  String _statusPaket(Map<String, dynamic> paket) {
+    return (paket['statusTerkini'] ?? paket['status_terkini'] ?? '-')
+        .toString();
+  }
+
+  Future<void> _konfirmasiPenerimaanPaket(String resi) async {
+    final konfirmasi = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Konfirmasi penerimaan paket'),
+        content: Text('Apakah paket $resi sudah Anda terima?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Belum'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Ya, sudah diterima'),
+          ),
+        ],
+      ),
+    );
+    if (konfirmasi != true || !mounted) return;
+
+    setState(() => _konfirmasiSedangDiproses = resi);
+    try {
+      final updatedPaket = await ApiService.konfirmasiPaketDiterima(resi);
+      if (!mounted) return;
+
+      final statusBaru =
+          (updatedPaket['statusTerkini'] ??
+                  updatedPaket['status_terkini'] ??
+                  'Paket telah diterima pelanggan')
+              .toString();
+      setState(() {
+        _paketSaya = _paketSaya.map((item) {
+          final paket = Map<String, dynamic>.from(item as Map);
+          final nomorResi = (paket['noResi'] ?? paket['no_resi'] ?? '')
+              .toString();
+          if (nomorResi != resi) return paket;
+          return {...paket, 'statusTerkini': statusBaru};
+        }).toList();
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Penerimaan paket berhasil dikonfirmasi.'),
+        ),
+      );
+
+      final trackingResi =
+          (_trackingDetail?['noResi'] ?? _trackingDetail?['no_resi'] ?? '')
+              .toString();
+      if (trackingResi == resi) await _lacakResi(resi);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _konfirmasiSedangDiproses = null);
     }
   }
 
@@ -116,10 +203,41 @@ class _PelangganMainScreenState extends State<PelangganMainScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final riwayat = (_trackingDetail?['riwayat'] ??
-            _trackingDetail?['riwayatPelacakan'] ??
-            _trackingDetail?['riwayat_pelacakan'] ??
-            []) as List<dynamic>;
+    final rawRiwayat =
+        _trackingDetail?['riwayat'] ??
+        _trackingDetail?['riwayatPelacakan'] ??
+        _trackingDetail?['riwayat_pelacakan'];
+    final riwayat = rawRiwayat is List ? rawRiwayat : const <dynamic>[];
+    final trackingResi =
+        (_trackingDetail?['noResi'] ??
+                _trackingDetail?['no_resi'] ??
+                _resiController.text)
+            .toString();
+    final paketTrackingAkun = _trackingDetail == null
+        ? null
+        : _findPaketSaya(trackingResi);
+    final statusTracking =
+        (_trackingDetail?['statusTerkini'] ??
+                _trackingDetail?['status_terkini'] ??
+                '-')
+            .toString();
+    final menungguKonfirmasiTracking =
+        paketTrackingAkun != null &&
+        ApiService.isPaketMenungguKonfirmasiPelanggan(
+          _statusPaket(paketTrackingAkun),
+        );
+    final sudahDikonfirmasiTracking =
+        ApiService.isPaketSudahDikonfirmasiPelanggan(statusTracking);
+    final warnaBadgeStatus = sudahDikonfirmasiTracking
+        ? AppColors.badgeGreenBg
+        : menungguKonfirmasiTracking
+        ? AppColors.yellowSoft
+        : AppColors.surfaceGray;
+    final warnaTeksStatus = sudahDikonfirmasiTracking
+        ? AppColors.badgeGreenText
+        : menungguKonfirmasiTracking
+        ? AppColors.yellowText
+        : AppColors.navyPrimary;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -257,7 +375,10 @@ class _PelangganMainScreenState extends State<PelangganMainScreen> {
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: AppColors.borderLight, width: 1.5),
+                    border: Border.all(
+                      color: AppColors.borderLight,
+                      width: 1.5,
+                    ),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -281,19 +402,15 @@ class _PelangganMainScreenState extends State<PelangganMainScreen> {
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: AppColors.badgeGreenBg,
+                              color: warnaBadgeStatus,
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Text(
-                              (_trackingDetail!['statusTerkini'] ??
-                                      _trackingDetail!['status_terkini'] ??
-                                      '-')
-                                  .toString(),
+                              statusTracking,
                               style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w800,
-                                color: AppColors.badgeGreenText,
-                              ),
+                              ).copyWith(color: warnaTeksStatus),
                             ),
                           ),
                         ],
@@ -307,7 +424,7 @@ class _PelangganMainScreenState extends State<PelangganMainScreen> {
                         ),
                       ),
                       Text(
-                        'Alamat Tujuan: ${_trackingDetail!['alamatTujuan'] ?? _trackingDetail!['alamat_tujuan'] ?? '-'}',
+                        'Alamat Tujuan: ${_trackingDetail!['alamatTujuan'] ?? _trackingDetail!['alamat_tujuan'] ?? paketTrackingAkun?['alamatTujuan'] ?? paketTrackingAkun?['alamat_tujuan'] ?? '-'}',
                         style: const TextStyle(
                           fontSize: 13,
                           color: AppColors.textSecondary,
@@ -332,8 +449,11 @@ class _PelangganMainScreenState extends State<PelangganMainScreen> {
                         )
                       else
                         ...List.generate(riwayat.length, (idx) {
-                          final item =
-                              Map<String, dynamic>.from(riwayat[idx] as Map);
+                          final riwayatItem = riwayat[idx];
+                          if (riwayatItem is! Map) {
+                            return const SizedBox.shrink();
+                          }
+                          final item = Map<String, dynamic>.from(riwayatItem);
                           final isLatest = idx == 0;
                           return Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -395,6 +515,36 @@ class _PelangganMainScreenState extends State<PelangganMainScreen> {
                             ],
                           );
                         }),
+                      if (menungguKonfirmasiTracking) ...[
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            onPressed: _konfirmasiSedangDiproses == null
+                                ? () => _konfirmasiPenerimaanPaket(trackingResi)
+                                : null,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.navyPrimary,
+                              foregroundColor: Colors.white,
+                            ),
+                            icon: _konfirmasiSedangDiproses == trackingResi
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Icons.check_circle_outline),
+                            label: Text(
+                              _konfirmasiSedangDiproses == trackingResi
+                                  ? 'Menyimpan konfirmasi...'
+                                  : 'Konfirmasi paket sudah diterima',
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -422,6 +572,32 @@ class _PelangganMainScreenState extends State<PelangganMainScreen> {
                       color: AppColors.navyPrimary,
                     ),
                   )
+                else if (_paketLoadError != null)
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceGray,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Column(
+                      children: [
+                        Text(
+                          _paketLoadError!,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: Colors.red.shade700,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton.icon(
+                          onPressed: _fetchPaketSaya,
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Coba lagi'),
+                        ),
+                      ],
+                    ),
+                  )
                 else if (_paketSaya.isEmpty)
                   Container(
                     padding: const EdgeInsets.all(18),
@@ -439,14 +615,23 @@ class _PelangganMainScreenState extends State<PelangganMainScreen> {
                   )
                 else
                   ..._paketSaya.map((p) {
-                    final resi =
-                        (p['noResi'] ?? p['no_resi'] ?? '-').toString();
+                    final resi = (p['noResi'] ?? p['no_resi'] ?? '-')
+                        .toString();
                     final penerima =
                         (p['namaPenerima'] ?? p['nama_penerima'] ?? '-')
                             .toString();
-                    final status =
-                        (p['statusTerkini'] ?? p['status_terkini'] ?? '-')
-                            .toString();
+                    final status = _statusPaket(
+                      Map<String, dynamic>.from(p as Map),
+                    );
+                    final sudahDikonfirmasi =
+                        ApiService.isPaketSudahDikonfirmasiPelanggan(status);
+                    final bisaDikonfirmasi =
+                        !sudahDikonfirmasi &&
+                        ApiService.isPaketMenungguKonfirmasiPelanggan(status);
+                    final statusTampilan = sudahDikonfirmasi
+                        ? 'Paket telah diterima pelanggan'
+                        : status;
+                    final isConfirming = _konfirmasiSedangDiproses == resi;
 
                     return GestureDetector(
                       onTap: () => _lacakResi(resi),
@@ -457,45 +642,85 @@ class _PelangganMainScreenState extends State<PelangganMainScreen> {
                           color: AppColors.surfaceGray,
                           borderRadius: BorderRadius.circular(16),
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  resi,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                                Text(
-                                  'Penerima: $penerima',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
                             Row(
                               children: [
-                                Text(
-                                  status,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.navyPrimary,
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        resi,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                      Text(
+                                        'Penerima: $penerima',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                const SizedBox(width: 4),
-                                const Icon(
-                                  Icons.chevron_right,
-                                  color: AppColors.navyPrimary,
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          statusTampilan,
+                                          textAlign: TextAlign.end,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.navyPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                      const Icon(
+                                        Icons.chevron_right,
+                                        color: AppColors.navyPrimary,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ],
                             ),
+                            if (bisaDikonfirmasi) ...[
+                              const SizedBox(height: 12),
+                              SizedBox(
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  onPressed: _konfirmasiSedangDiproses == null
+                                      ? () => _konfirmasiPenerimaanPaket(resi)
+                                      : null,
+                                  icon: isConfirming
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(Icons.check_circle_outline),
+                                  label: Text(
+                                    isConfirming
+                                        ? 'Menyimpan konfirmasi...'
+                                        : 'Konfirmasi terima paket',
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
